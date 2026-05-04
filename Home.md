@@ -1,6 +1,6 @@
 # Spotter Wiki
 
-Spotter is a license plate recognition system I built for Macondo. It detects plates in images, video, and webcam streams, then reads the text off them. Everything runs locally via ONNX — no cloud APIs.
+Spotter is a license plate recognition system built for Macondo. It detects plates in images, video, and webcam streams, then reads the text off them. Everything runs via ONNX — no cloud APIs, no external dependencies in production.
 
 ## Pages
 
