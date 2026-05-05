@@ -40,14 +40,14 @@ SvelteKit single-page app served via GitHub Pages. Hits the FastAPI backend dire
 
 ```
 IImage/frame
-    └─ YOLO detector → bounding boxes
-            └─ crop each box
-                    └─ LPRNet recognizer → text + confidence
-                            └─ temperature scaling
-                                    └─ confidence threshold check
-                                            └─ format validation
-                                                    └─ fuzzy dedup
-                                                            └─ persist to SQLite
-                                                                    └─ watchlist check
-                                                                            └─ result
+  └─ YOLO detector → bounding boxes
+      └─ crop each box
+          └─ LPRNet recognizer → text + confidence
+              └─ temperature scaling
+                  └─ confidence threshold check
+                      └─ format validation
+                          └─ fuzzy dedup
+                              └─ persist to SQLite
+                                  └─ watchlist check
+                                      └─ result
 ```

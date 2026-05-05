@@ -1,6 +1,6 @@
 # Training
 
-The recogniser is a small custom CNN (LPRNet) trained with CTC loss on entirely synthetic plate images. If you're picking this up, here's what you need to know before touching anything.
+The recogniser is a small custom CNN (LPRNet) trained with CTC loss on mixed dataset of synthetic plates and real EU plate crops. If you're picking this up, here's what you need to know before touching anything.
 
 ---
 
@@ -50,6 +50,35 @@ Everything starts in `src/generator.py`. `random_plate()` does the following eac
 | NL | `DD-LLL-D`, `LL-DDD-L`, `L-DDD-LL`, `DD-LL-DD`, `LL-DD-LL` |
 | DE | `LLL-DD-DD`, `LL-DDD-DD`, `LLLL-DD-DD` |
 | FR | `LL-DDD-LL` |
+
+---
+
+## Mixed dataset (recommended over synthetic-only)
+
+Real plate crops improve accuracy significantly. The mixed pipeline crops real EU plates using the YOLO detector, augments each one 25x, and mixes them with synthetic plates.
+
+Real plates live in `eu-plates/eu-license-plates/eu/{nl,fr,de}/`.
+Filenames are the plate text (e.g. `pg589g.jpg`). `I` and `O` are
+stripped from labels during parsing.
+
+```bash
+python src/generate_mixed_dataset.py \
+  --real eu-plates/eu-license-plates/eu \
+  --detector onnx/detector_best.onnx \
+  --synthetic 20000 \
+  --augment 25 \
+  --out data/mixed
+```
+
+Then train pointing at `data/mixed`:
+
+```bash
+HSA_OVERRIDE_GFX_VERSION=10.3.0 python src/train_recognizer.py \
+  --data-dir data/mixed --size 21250 --epochs 100
+```
+
+The `HSA_OVERRIDE_GFX_VERSION` prefix is only needed on AMD GPUs
+without official ROCm support (e.g. RX 6600). See [[AMD GPU (ROCm)]].
 
 ---
 
@@ -109,15 +138,34 @@ Input shape `[N, 3, 48, 188]`, output `[T, N, 36]` log-probabilities. After expo
 
 ---
 
+## Calibrating confidence after export
+
+CTC-trained models are overconfident by default, they output near 100% confidence even on wrong predictions. After exporting, run the calibration script to find the right temperature value `T`:
+
+```bash
+python src/calibrate.py --model onnx/lprnet.onnx
+```
+
+This runs over the real augmented plates in `data/mixed`, tries temperatures from 0.5 to 10.0, and finds the `T` that minimizes Expected Calibration Error (ECE) (the gap between confidence and actual accuracy). Set the result in `.env`:
+```
+TEMPERATURE=6.50
+```
+
+If `data/mixed` doesn't exist, the script falls back to generating augmented plates on the fly from the raw EU plates directory.
+
+Don't skip this step. Without calibration, the confidence threshold (`CONF_THRESHOLD` in `.env`) is meaningless because everything scores above it regardless of the actual quality of the prediction.
+
+---
+
 ## **Known accuracy issues, read before retraining**
 
 The model underperforms on real photos. The training data is entirely synthetic and the domain gap is large.
 These are some fixes, i will work on these too in the meantime:
 
-**1. Add real plate crops.** Collect crops from the YOLO detector on real images, label them (filename = label, e.g. `13BSRB.jpg`), write an `index.txt`, point `LicensePlateDataset(data_dir=...)` at it. Even a few hundred real crops makes a noticeable difference.
+**1. Tune augmentation.** The albumentations pipeline in `generator.py` may be too aggressive. If the model underfits clean images, lower `MotionBlur` and `ImageCompression` first.
 
-**2. Tune augmentation.** The albumentations pipeline in `generator.py` may be too aggressive. If the model underfits clean images, lower `MotionBlur` and `ImageCompression` first.
+**2. Check CTC sequence length.** `outputs.size(0)` (T) must be ≥ `max_label_length * 2`. With 188px input and two 2×2 max-pools, T is 47 — fine for up to 8-char labels, but verify if you change the architecture or input size.
 
-**3. Check CTC sequence length.** `outputs.size(0)` (T) must be ≥ `max_label_length * 2`. With 188px input and two 2×2 max-pools, T is 47 — fine for up to 8-char labels, but verify if you change the architecture or input size.
-
-**4. More data, more epochs.** The model hasn't been pushed past 10k samples / 100 epochs yet. 50k + 200 epochs is a reasonable next step.
+**3. More data, more epochs.** Training was done on ~21k samples
+for 100 epochs (loss ~0.007). 50k+ samples or 200 epochs is a
+reasonable next step if accuracy plateaus.
